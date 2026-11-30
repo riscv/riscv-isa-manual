@@ -2857,23 +2857,25 @@ instructions.
 To reduce encoding space, the insn:vmsge.vx[] and insn:vmsgeu.vx[] forms are not directly
 provided, and so the `va {ge} x` case requires special treatment.
 
-NOTE: insn:vmsge.vx[] and insn:vmsgeu.vx[] could potentially be encoded in a
+[NOTE]
+====
+insn:vmsge.vx[] and insn:vmsgeu.vx[] could potentially be encoded in a
 non-orthogonal way under the unused OPIVI variants of insn:vmslt[] and insn:vmsltu[].  These
 would be the only instructions in OPIVI that use a scalar `x` register
 however.  Alternatively, a further two funct6 encodings could be used,
 but these would have a different operand format (writes to mask
-register) than others in the same group of 8 funct6 encodings.  The
-current PoR is to omit these instructions and to synthesize where
-needed as described below.
+register) than others in the same group of 8 funct6 encodings.
 
 The insn:vmsge.vx[] and insn:vmsgeu.vx[] operations can be synthesized by reducing the
 value of `x` by 1 and using the insn:vmsgt.vx[] and insn:vmsgtu.vx[] instructions, when it is
-known that this will not underflow the representation in `x`.
+known that the SEW-bit operand of the comparison is thereby reduced by exactly 1, without underflow.
+That operand is the least-significant SEW bits of `x`, or `x` sign-extended if XLEN < SEW, even
+for insn:vmsgtu.vx[].
 
 ----
 Sequences to synthesize vmsge{u}.vx instruction
 
-va >= x,  x > minimum
+va >= x,  condition above holds
 
    addi t0, x, -1; vmsgt{u}.vx vd, va, t0, vm
 ----
@@ -2904,8 +2906,9 @@ masked va >= x, any vd
   expansion: vmslt{u}.vx vt, va, x;  vmandn.mm vt, v0, vt;  vmandn.mm vd, vd, v0;  vmor.mm vd, vt, vd
 
   The vt argument to the pseudoinstruction must name a temporary vector register that is
-  not same as vd and which will be clobbered by the pseudoinstruction
+  not the same as vd or v0 and which will be clobbered by the pseudoinstruction
 ----
+====
 
 [#norm:vmseq_vmsne_vmsltu_vmslt_vmsleu_vmsle_vmsgtu_vmsgt_maskundisturbed]#Compares effectively AND in the mask under a mask-undisturbed policy if the destination register is `v0`,# e.g.,
 
@@ -3614,7 +3617,8 @@ classes of floating-point inputs, where _B_ is the exponent bias:
 |===
 
 NOTE: Subnormal inputs with magnitude at least 2^-(B+1)^ produce normal outputs;
-other subnormal inputs produce infinite outputs.
+other subnormal inputs produce either an infinity or the finite value of
+greatest magnitude, depending on the rounding mode.
 Normal inputs with magnitude at least 2^B-1^ produce subnormal outputs;
 other normal inputs produce normal outputs.
 
@@ -4687,7 +4691,7 @@ element csr:vl[]-1 is active, otherwise the destination element update
 follows the current mask agnostic/undisturbed policy.
 If XLEN < SEW, the value is sign-extended to SEW bits.  If
 XLEN > SEW, the least-significant bits are copied over and the high
-SEW-XLEN bits are ignored.#
+XLEN-SEW bits are ignored.#
 
 ----
 vslide1down behavior
