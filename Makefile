@@ -148,7 +148,6 @@ OPTIONS := $(OPTIONS_TAGS) \
            -r ./src/lib/macros.rb
 REQUIRES := --require=asciidoctor-bibtex \
             --require=asciidoctor-diagram \
-            --require=asciidoctor-lists \
             --require=asciidoctor-sail
 
 .PHONY: all build clean clean-diagram-cache build-pdf build-html build-epub build-tags docker-pull-latest
