@@ -45,4 +45,4 @@ If the eBook reader does not support embedded images, uncomment `:data-uri:` lin
 
 ## Repo Activity
 
-![Alt](https://repobeats.axiom.co/api/embed/ccec87dc4502f2ed7c216b670b5ed8efc33a1d4c.svg "Repobeats analytics image")
+![Repository activity dashboard showing contributions, issues, pull requests, pushes and top contributors](https://repobeats.axiom.co/api/embed/ccec87dc4502f2ed7c216b670b5ed8efc33a1d4c.svg "Repobeats analytics image")
