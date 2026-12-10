@@ -26,6 +26,10 @@ The RISC-V Instruction Set Manual is organized into the following volumes:
 
 The canonical list of **open-source RISC-V implementations' marchid CSR values** is available in the [marchid.md file](https://github.com/riscv/riscv-isa-manual/blob/main/marchid.md).
 
+## Questions and Discussions
+
+Use [GitHub Discussions](https://github.com/riscv/riscv-isa-manual/discussions) for questions about the specifications or help with the manual. Open an issue for a specific error, clarification request, or other actionable work item.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, build instructions, and contribution guidelines.
