@@ -24,13 +24,11 @@ Building with the container is the most consistent approach.
 - Pull the base image:
 
 ```bash
-docker pull riscvintl/riscv-docs-base-container-image:latest
+docker pull ghcr.io/riscv/riscv-docs-base-container-image:latest
 ```
 
 ### 3 - Alternative: local toolchain
-Local builds are available, but require the full documentation toolchain (Ruby, Asciidoctor, and related extensions). Follow the dependency list in the RISC-V Documentation Developer Guide:
-
-https://github.com/riscv/docs-dev-guide
+Local builds are available, but require the full documentation toolchain (Ruby, Asciidoctor, and related extensions). The container [Dockerfile](https://github.com/riscv/riscv-docs-base-container-image/blob/main/Dockerfiles/ubuntu2604) is the reference list of the required packages and versions.
 
 ## Build locally
 
