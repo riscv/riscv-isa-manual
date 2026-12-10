@@ -27,6 +27,7 @@ BAR_RGB = (0.80, 0.10, 0.10)
 BAR_W = 2.2
 HEADER_FRAC, FOOTER_FRAC = 0.034, 0.965   # running header/footer bands, as page-height fractions
 MAX_WORD_REGION = 20000                   # above this many tokens, bar the whole region
+MAX_WORD_HEIGHT = 60                      # taller words are watermarks (draft builds print a 138 pt "DRAFT")
 
 REV = re.compile(r"Version\s+(\d{8})")
 XREF_WORDS = {"Figure", "Table", "Listing", "Example", "Section", "Chapter"}
@@ -60,7 +61,7 @@ def extract(doc):
         cur, prev = None, ""
         for x0, y0, x1, y1, w, b, l, _ in page.get_text("words", flags=FLAGS):
             ym = (y0 + y1) / 2
-            if ym < top or ym > bot:
+            if ym < top or ym > bot or y1 - y0 > MAX_WORD_HEIGHT:
                 continue
             key = (b, l)
             if key != cur:
@@ -209,7 +210,9 @@ def index_entries(doc, lines, toks, changed, ticks):
         if entries and entries[-1]["page"] == p and entries[-1]["section"] == section:
             entries[-1]["lines"] += 1
             continue
-        text = " ".join(doc[p].get_text("text", clip=lines[li][1] + (-1, -1, 1, 1)).split())
+        clip = lines[li][1] + (-1, -1, 1, 1)
+        text = " ".join(w[4] for w in doc[p].get_text("words", clip=clip, flags=FLAGS)
+                        if w[3] - w[1] <= MAX_WORD_HEIGHT)
         entries.append({"page": p, "y": y, "section": section, "kind": kind, "lines": 1,
                         "label": printed_page(doc[p]), "text": text[:120]})
     return entries
