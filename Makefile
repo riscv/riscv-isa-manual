@@ -186,7 +186,7 @@ CHANGEBAR_RELEASE_OUT := $(BUILD_DIR)/$(DOCS)-changebar-release.pdf
 CHANGEBAR_RELEASE_JSON := $(BUILD_DIR)/changebar-release-report.json
 
 build-changebar-release-pdf: $(DOCS_PDF)
-	@base_pdf="$(CHANGEBAR_RELEASE_PDF)"; label="$(CHANGEBAR_RELEASE)"; \
+	@set -e; base_pdf="$(CHANGEBAR_RELEASE_PDF)"; label="$(CHANGEBAR_RELEASE)"; \
 	if [ -z "$$base_pdf" ]; then \
 	  if [ -z "$(CHANGEBAR_RELEASE)" ]; then echo "No baseline release found; set CHANGEBAR_RELEASE or CHANGEBAR_RELEASE_PDF" >&2; exit 1; fi; \
 	  base_pdf="$(BUILD_DIR)/changebar-baseline.pdf"; \
