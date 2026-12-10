@@ -84,6 +84,29 @@ ranges as JSON (git runs on the host, not in the build container), and
 `src/lib/changebar.rb` uses Asciidoctor's `--sourcemap` to tag the affected
 blocks and draw the bars.
 
+### Change bars against a release (CI)
+
+Every CI build also produces `riscv-spec-<sha>-changebar.pdf`, uploaded as a
+build artifact. It is the PDF of that build with a red bar in the left margin
+next to every line whose text differs from the PDF of the previous release (for
+a pull request, the latest release on `main` before the PR's base). A clickable
+change index after the title page lists each change by section and page, and
+the run's job summary lists the changed pages.
+
+To produce it locally after `make build-pdf` (needs `python3` with PyMuPDF and
+`gh`):
+
+```bash
+make build-changebar-release-pdf                                     # vs the previous release
+make build-changebar-release-pdf CHANGEBAR_RELEASE=<release tag>     # vs any release
+make build-changebar-release-pdf CHANGEBAR_RELEASE_PDF=path/to/old.pdf
+```
+
+`scripts/changebars.py` compares the two PDFs' text. It masks text that changes
+on every build (the release date, and figure, table and section numbers that
+shift when something is added earlier), so those never draw a bar. Diagrams are
+compared only through their text labels.
+
 ## Contributing changes
 
 - Create a branch for your change.
