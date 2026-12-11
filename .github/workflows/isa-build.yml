@@ -62,6 +62,10 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+          # All commits and tags but no old file trees (a few MB), so the
+          # change-bar step can find the previous release
+          fetch-depth: 0
+          filter: tree:0
 
     # Set the short SHA for use in artifact names
       - name: Set short SHA
@@ -89,6 +93,51 @@ jobs:
         with:
           name: riscv-spec-${{ env.SHORT_SHA }}.pdf
           path: ${{ github.workspace }}/build/riscv-spec.pdf
+          retention-days: 7
+
+    # Change bars: compare this build's PDF with the PDF of the most recent
+    # release that is an ancestor of the commit being built (for a pull request,
+    # the latest release on main before the PR's base). A failure here never
+    # fails the build.
+      - name: Find the baseline release
+        id: changebar_base
+        if: steps.build_files.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Newest release tag on the first parent's history (HEAD^: the previous
+          # main commit for a push, the PR's base for a pull request) whose
+          # release actually has a riscv-spec.pdf. A release that is still being
+          # published is skipped, so the comparison may span more than one commit;
+          # the PDF names the baseline it used.
+          base=""
+          for tag in $(git tag --merged HEAD^ --list 'riscv-isa-release-*' --sort=-committerdate | head -5); do
+            if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx riscv-spec.pdf; then
+              base=$tag; break
+            fi
+          done
+          echo "Baseline release: ${base:-none}"
+          echo "tag=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Build change-bar PDF
+        id: changebar
+        if: steps.changebar_base.outputs.tag != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.changebar_base.outputs.tag }}
+        run: |
+          python3 -m pip install --quiet pymupdf
+          make build-changebar-release-pdf CHANGEBAR_RELEASE="$BASE"
+
+      - name: Upload riscv-spec-changebar.pdf
+        if: steps.changebar.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: riscv-spec-${{ env.SHORT_SHA }}-changebar.pdf
+          path: |
+            ${{ github.workspace }}/build/riscv-spec-changebar-release.pdf
+            ${{ github.workspace }}/build/changebar-release-report.json
           retention-days: 7
 
   build-html:

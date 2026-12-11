@@ -152,7 +152,7 @@ REQUIRES := --require=asciidoctor-bibtex \
             --require=asciidoctor-sail
 
 .PHONY: all build clean clean-diagram-cache build-pdf build-html build-epub build-tags docker-pull-latest
-.PHONY: build-norm-rules build-norm-rules-json build-norm-rules-html check-xref-fallbacks build-changebar-pdf
+.PHONY: build-norm-rules build-norm-rules-json build-norm-rules-html check-xref-fallbacks build-changebar-pdf build-changebar-release-pdf
 
 all: build
 
@@ -173,6 +173,29 @@ CHANGEBAR_BASE ?= origin/main
 CHANGEBAR_PDF := $(BUILD_DIR)/$(DOCS)-changebar.pdf
 CHANGEBAR_DIFF_JSON := changebar-changes.json
 CHANGEBAR_OPTS := --sourcemap -r ./src/lib/changebar.rb -a changebar-diff=$(CHANGEBAR_DIFF_JSON)
+
+# Release change-bar PDF: this build's PDF with a red bar next to every line
+# whose text differs from the PDF of a published release (default: the most
+# recent release tag before HEAD). Runs on the host with python3 + PyMuPDF and
+# gh; CI runs it after every PDF build. Compare against any release with e.g.:
+#   make build-changebar-release-pdf CHANGEBAR_RELEASE=riscv-isa-release-b5c67ae-2026-12-07
+# or against a local file with CHANGEBAR_RELEASE_PDF=path/to/old.pdf
+CHANGEBAR_RELEASE ?= $(shell git describe --tags --abbrev=0 --match 'riscv-isa-release-*' HEAD^ 2>/dev/null)
+CHANGEBAR_RELEASE_PDF ?=
+CHANGEBAR_RELEASE_OUT := $(BUILD_DIR)/$(DOCS)-changebar-release.pdf
+CHANGEBAR_RELEASE_JSON := $(BUILD_DIR)/changebar-release-report.json
+
+build-changebar-release-pdf: $(DOCS_PDF)
+	@set -e; base_pdf="$(CHANGEBAR_RELEASE_PDF)"; label="$(CHANGEBAR_RELEASE)"; \
+	if [ -z "$$base_pdf" ]; then \
+	  if [ -z "$(CHANGEBAR_RELEASE)" ]; then echo "No baseline release found; set CHANGEBAR_RELEASE or CHANGEBAR_RELEASE_PDF" >&2; exit 1; fi; \
+	  base_pdf="$(BUILD_DIR)/changebar-baseline.pdf"; \
+	  gh release download "$(CHANGEBAR_RELEASE)" --repo riscv/riscv-isa-manual --pattern $(DOCS).pdf --output "$$base_pdf" --clobber; \
+	else label="$$(basename "$$base_pdf")"; fi; \
+	python3 ./scripts/changebars.py "$$base_pdf" $(DOCS_PDF) $(CHANGEBAR_RELEASE_OUT) \
+	  --json $(CHANGEBAR_RELEASE_JSON) --label "Change bars mark differences from $$label"; \
+	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then python3 ./scripts/changebars.py --summary $(CHANGEBAR_RELEASE_JSON) "$$label" >> "$$GITHUB_STEP_SUMMARY"; fi
+	@printf '\n  Built \033]8;;file://%s\033\\%s\033]8;;\033\\\n\n' "$(abspath $(CHANGEBAR_RELEASE_OUT))" "$(CHANGEBAR_RELEASE_OUT)"
 
 build-pdf: $(DOCS_PDF)
 build-changebar-pdf: $(CHANGEBAR_PDF)
