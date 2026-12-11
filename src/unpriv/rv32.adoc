@@ -443,13 +443,13 @@ include::images/wavedrom/ct-unconditional-2.edn[]
 
 [NOTE]
 ====
-The unconditional jump instructions all use `pc`-relative addressing to
-help support position-independent code. The insn:jalr[] instruction was defined
-to enable a two-instruction sequence to jump anywhere in a 32-bit
-absolute address range. A insn:lui[] instruction can first load _rs1_ with the
-upper 20 bits of a target address, then insn:jalr[] can add in the lower bits.
-Similarly, insn:auipc[] then insn:jalr[] can jump anywhere in a 32-bit `pc`-relative
-address range.
+insn:jal[] uses `pc`-relative addressing. insn:jalr[] uses register-indirect
+addressing. In RV32I, insn:lui[] followed by insn:jalr[] can jump to any
+aligned 32-bit absolute address. The insn:jalr[] immediate holds the low 12
+bits of the target address. For position-independent code,
+insn:auipc[] followed by insn:jalr[] uses the same split on the displacement
+from the address of the insn:auipc[] instruction, allowing a jump to any
+aligned 32-bit `pc`-relative address.
 
 Note that the insn:jalr[] instruction does not treat the 12-bit immediate as
 multiples of 2 bytes, unlike the conditional branch instructions. This
@@ -662,9 +662,9 @@ followed by the other register bytes in ascending order of their
 significance. Loads similarly transfer the contents of the lesser memory
 byte addresses to the less-significant register bytes.
 
-In a big-endian configuration, multibyte stores write the
-most-significant register byte at the lowest memory byte address,
-followed by the other register bytes in descending order of their
+In a big-endian configuration, multibyte stores write the most-significant
+byte of the value being stored at the lowest memory byte address,
+followed by the remaining bytes of that value in descending order of their
 significance. Loads similarly transfer the contents of the greater
 memory byte addresses to the less-significant register bytes.
 ====
@@ -978,9 +978,7 @@ zero _fm_ field is a HINT; the _succ_, _rs1_, and _rd_ fields encode the
 arguments to the HINT. A simple implementation can simply execute the
 HINT as a insn:fence[] that orders the null set of prior memory accesses before
 whichever subsequent memory accesses are encoded in the _succ_ field.
-Since the intersection of the predecessor and successor sets is null,
-the instruction imposes no memory orderings, and so it has no
-architecturally visible effect.
+Because the predecessor set is empty, this insn:fence[] imposes no memory ordering.
 ====
 
 <<norm:rv32i_hints_tbl>> lists all RV32I HINT code points. 91% of the
@@ -1003,15 +1001,21 @@ hints, security tags, and instrumentation flags for simulation/emulation.
 |===
 |Instruction |Constraints |Code Points |Purpose
 
-|insn:lui[] |_rd_=`x0` |2^20^ .8+<.^m|_Designated for future standard use_
+|insn:auipc[] |_rd_=`x0` |2^20^ |insn:lpad[] when extlink:zicfilp[] is active
 
-|insn:auipc[] |_rd_=`x0` |2^20^
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=0 |2^12^ |insn:prefetch.i[] (extlink:zicbop[])
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=1 |2^12^ |insn:prefetch.r[] (extlink:zicbop[])
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=3 |2^12^ |insn:prefetch.w[] (extlink:zicbop[])
+
+|insn:lui[] |_rd_=`x0` |2^20^ .7+<.^m|_Designated for future standard use_
 
 |insn:addi[] |_rd_=`x0`, and either _rs1_{ne}``x0`` or _imm_{ne}0 |2^17^−1
 
 |insn:andi[] |_rd_=`x0` |2^17^
 
-|insn:ori[] |_rd_=`x0` |2^17^
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_ other than 0, 1, or 3 |29×2^12^
 
 |insn:xori[] |_rd_=`x0` |2^17^
 

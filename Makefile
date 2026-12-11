@@ -118,6 +118,7 @@ DOCS_HTML := $(addprefix $(BUILD_DIR)/, $(addsuffix .html, $(DOCS)))
 DOCS_EPUB := $(addprefix $(BUILD_DIR)/, $(addsuffix .epub, $(DOCS)))
 DOCS_NORM_TAGS := $(addprefix $(BUILD_DIR)/, $(addsuffix $(DOC_NORM_TAG_SUFFIX), $(DOCS)))
 NORM_RULES_JSON := $(BUILD_DIR)/norm-rules.json
+NORM_RULES_ADOC := $(BUILD_DIR)/norm-rules.adoc
 NORM_RULES_HTML := $(BUILD_DIR)/norm-rules.html
 
 ENV := LANG=C.utf8
@@ -126,8 +127,8 @@ XTRA_ADOC_OPTS :=
 ASCIIDOCTOR_PDF := $(ENV) asciidoctor-pdf
 ASCIIDOCTOR_HTML := $(ENV) asciidoctor
 ASCIIDOCTOR_EPUB := $(ENV) asciidoctor-epub3
-ASCIIDOCTOR_TAGS := $(ENV) asciidoctor --backend tags --require=./docs-resources/converters/tags.rb
-CREATE_NORM_RULE_TOOL := docs-resources/tools/create_normative_rules.py
+ASCIIDOCTOR_TAGS := $(ENV) asciidoctor --backend tags --require=./docs-resources/normative-rules/tags.rb
+CREATE_NORM_RULE_TOOL := docs-resources/normative-rules/create_normative_rules.py
 CREATE_NORM_RULE_PYTHON := python3 $(CREATE_NORM_RULE_TOOL)
 
 OPTIONS_TAGS := --trace \
@@ -148,7 +149,6 @@ OPTIONS := $(OPTIONS_TAGS) \
            -r ./src/lib/macros.rb
 REQUIRES := --require=asciidoctor-bibtex \
             --require=asciidoctor-diagram \
-            --require=asciidoctor-lists \
             --require=asciidoctor-sail
 
 .PHONY: all build clean clean-diagram-cache build-pdf build-html build-epub build-tags docker-pull-latest
@@ -186,7 +186,7 @@ check-xref-fallbacks: $(DOCS_HTML)
 build-norm-rules-json: $(NORM_RULES_JSON)
 build-norm-rules-html: $(NORM_RULES_HTML)
 build-norm-rules: build-norm-rules-json build-norm-rules-html
-build: build-pdf build-html build-epub build-tags build-norm-rules-json build-norm-rules-html
+build: build-pdf build-html build-epub build-tags build-norm-rules
 
 ALL_SRCS := $(shell git ls-files $(SRC_DIR))
 
@@ -221,7 +221,7 @@ $(BUILD_DIR)/%.epub: $(SRC_DIR)/%.adoc $(ALL_SRCS)
 	$(WORKDIR_TEARDOWN)
 	@printf '\n  Built \033]8;;file://%s\033\\%s\033]8;;\033\\\n\n' "$(abspath $@)" "$@"
 
-$(BUILD_DIR)/%-norm-tags.json: $(SRC_DIR)/%.adoc $(ALL_SRCS) docs-resources/converters/tags.rb
+$(BUILD_DIR)/%-norm-tags.json: $(SRC_DIR)/%.adoc $(ALL_SRCS) docs-resources/normative-rules/tags.rb
 	$(WORKDIR_SETUP)
 	$(DOCKER_CMD) $(DOCKER_QUOTE) $(ASCIIDOCTOR_TAGS) $(OPTIONS_TAGS) $(DIAGRAM_CACHE_OPTS) -a tags-match-prefix='norm:' -a tags-output-suffix='-norm-tags.json' $(REQUIRES) $< $(DOCKER_QUOTE)
 	$(WORKDIR_TEARDOWN)
@@ -233,11 +233,22 @@ $(NORM_RULES_JSON): $(DOCS_NORM_TAGS) $(CREATE_NORM_RULE_TOOL)
 	$(DOCKER_CMD) $(DOCKER_QUOTE) $(CREATE_NORM_RULE_PYTHON) -j $(NORM_TAG_FILE_ARGS) $(NORM_RULE_DOC2URL_ARGS) $@ $(DOCKER_QUOTE)
 	$(WORKDIR_TEARDOWN)
 
-$(NORM_RULES_HTML): $(DOCS_NORM_TAGS) $(CREATE_NORM_RULE_TOOL) $(DOCS_HTML)
+$(NORM_RULES_ADOC): $(DOCS_NORM_TAGS) $(CREATE_NORM_RULE_TOOL)
 	$(WORKDIR_SETUP)
 	cp -f $(DOCS_NORM_TAGS) $@.workdir
 	mkdir -p $@.workdir/build
-	$(DOCKER_CMD) $(DOCKER_QUOTE) $(CREATE_NORM_RULE_PYTHON) --html $(NORM_TAG_FILE_ARGS) $(NORM_RULE_DOC2URL_ARGS) $@ $(DOCKER_QUOTE)
+	$(DOCKER_CMD) $(DOCKER_QUOTE) $(CREATE_NORM_RULE_PYTHON) --adoc $(NORM_TAG_FILE_ARGS) $(NORM_RULE_DOC2URL_ARGS) $@ $(DOCKER_QUOTE)
+	$(WORKDIR_TEARDOWN)
+
+# The rule text is AsciiDoc from the manual, so convert the rules with the manual's macros.
+# external_xrefs.rb links the cross references in the rule text to the manual.
+NORM_RULES_REQUIRES := -r ./src/lib/macros.rb -r ./docs-resources/normative-rules/external_xrefs.rb -r asciidoctor-diagram -r asciidoctor-sail
+
+$(NORM_RULES_HTML): $(NORM_RULES_ADOC) src/lib/macros.rb docs-resources/normative-rules/external_xrefs.rb
+	$(WORKDIR_SETUP)
+	mkdir -p $@.workdir/build
+	cp -f $(NORM_RULES_ADOC) $@.workdir/build
+	$(DOCKER_CMD) $(DOCKER_QUOTE) $(ASCIIDOCTOR_HTML) $(OPTIONS_TAGS) $(DIAGRAM_CACHE_OPTS) $(NORM_RULES_REQUIRES) $(NORM_RULES_ADOC) $(DOCKER_QUOTE)
 	$(WORKDIR_TEARDOWN)
 
 $(BUILD_DIR)/%.check-xrefs: $(SRC_DIR)/%.adoc $(ALL_SRCS)
