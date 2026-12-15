@@ -50,6 +50,7 @@ sgemm_nn:
     sd s0, OFFSET(sp)
     sd s1, OFFSET(sp)
     sd s2, OFFSET(sp)
+    sd s3, OFFSET(sp)
 
     # Check for zero size matrices
     beqz n, exit
@@ -217,5 +218,6 @@ exit:
     ld s0, OFFSET(sp)
     ld s1, OFFSET(sp)
     ld s2, OFFSET(sp)
+    ld s3, OFFSET(sp)
     addi sp, sp, FRAMESIZE
     ret
