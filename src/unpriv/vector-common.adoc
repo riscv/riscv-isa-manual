@@ -614,7 +614,7 @@ to allow independent access, but is also reflected as a field in
 csr:vcsr[].
 
 NOTE: A new rounding mode can be set while saving the original
-rounding mode using a single insn:csrwi[] instruction.
+rounding mode using a single insn:csrrwi[] instruction.
 
 [[norm:vxrm_op]]
 The fixed-point rounding algorithm is specified as follows.
@@ -704,10 +704,10 @@ was expressly designed to support implementations that internally
 rearrange vector data for different SEW to reduce datapath wiring
 costs, while externally preserving the simple software model.
 
-NOTE: For example, microarchitectures can track the EEW with which a
-vector register was written, and then insert additional scrambling
-operations to rearrange data if the register is accessed with a
-different EEW.
+NOTE: For example, microarchitectures can track the element width with
+which a vector register was written, and then insert additional
+scrambling operations to rearrange data if the register is accessed
+with a different element width.
 
 ===== Mapping for LMUL = 1
 
@@ -1385,6 +1385,7 @@ throughput on mixed-width operations in a single loop.
 #  a0 holds the total number of elements to process
 #  a1 holds the address of the source array
 #  a2 holds the address of the destination array
+#  a4 holds the scalar multiplier
 
 loop:
     vsetvli a3, a0, e16, m4, ta, ma  # vtype = 16-bit integer vectors;
@@ -1392,7 +1393,7 @@ loop:
     vle16.v v4, (a1)        # Get 16b vector
     slli t1, a3, 1          # Multiply # elements this iteration by 2 bytes/source element
     add a1, a1, t1          # Bump pointer
-    vwmul.vx v8, v4, x10    # Widening multiply into 32b in <v8--v15>
+    vwmul.vx v8, v4, a4     # Widening multiply into 32b in <v8--v15>
 
     vsetvli x0, x0, e32, m8, ta, ma  # Operate on 32b values
     vsrl.vi v8, v8, 3
@@ -2857,23 +2858,25 @@ instructions.
 To reduce encoding space, the insn:vmsge.vx[] and insn:vmsgeu.vx[] forms are not directly
 provided, and so the `va {ge} x` case requires special treatment.
 
-NOTE: insn:vmsge.vx[] and insn:vmsgeu.vx[] could potentially be encoded in a
+[NOTE]
+====
+insn:vmsge.vx[] and insn:vmsgeu.vx[] could potentially be encoded in a
 non-orthogonal way under the unused OPIVI variants of insn:vmslt[] and insn:vmsltu[].  These
 would be the only instructions in OPIVI that use a scalar `x` register
 however.  Alternatively, a further two funct6 encodings could be used,
 but these would have a different operand format (writes to mask
-register) than others in the same group of 8 funct6 encodings.  The
-current PoR is to omit these instructions and to synthesize where
-needed as described below.
+register) than others in the same group of 8 funct6 encodings.
 
 The insn:vmsge.vx[] and insn:vmsgeu.vx[] operations can be synthesized by reducing the
 value of `x` by 1 and using the insn:vmsgt.vx[] and insn:vmsgtu.vx[] instructions, when it is
-known that this will not underflow the representation in `x`.
+known that the SEW-bit operand of the comparison is thereby reduced by exactly 1, without underflow.
+That operand is the least-significant SEW bits of `x`, or `x` sign-extended if XLEN < SEW, even
+for insn:vmsgtu.vx[].
 
 ----
 Sequences to synthesize vmsge{u}.vx instruction
 
-va >= x,  x > minimum
+va >= x,  condition above holds
 
    addi t0, x, -1; vmsgt{u}.vx vd, va, t0, vm
 ----
@@ -2904,8 +2907,9 @@ masked va >= x, any vd
   expansion: vmslt{u}.vx vt, va, x;  vmandn.mm vt, v0, vt;  vmandn.mm vd, vd, v0;  vmor.mm vd, vt, vd
 
   The vt argument to the pseudoinstruction must name a temporary vector register that is
-  not same as vd and which will be clobbered by the pseudoinstruction
+  not the same as vd or v0 and which will be clobbered by the pseudoinstruction
 ----
+====
 
 [#norm:vmseq_vmsne_vmsltu_vmslt_vmsleu_vmsle_vmsgtu_vmsgt_maskundisturbed]#Compares effectively AND in the mask under a mask-undisturbed policy if the destination register is `v0`,# e.g.,
 
@@ -3614,7 +3618,8 @@ classes of floating-point inputs, where _B_ is the exponent bias:
 |===
 
 NOTE: Subnormal inputs with magnitude at least 2^-(B+1)^ produce normal outputs;
-other subnormal inputs produce infinite outputs.
+other subnormal inputs produce either an infinity or the finite value of
+greatest magnitude, depending on the rounding mode.
 Normal inputs with magnitude at least 2^B-1^ produce subnormal outputs;
 other normal inputs produce normal outputs.
 
@@ -3774,7 +3779,7 @@ the comparand is a non-NaN constant, the middle two instructions can be
 omitted.
 
 ----
-# Example of implementing isgreater()
+# Example of implementing isgreater() when mask-undisturbed
 vmfeq.vv v0, va, va        # Only set where A is not NaN.
 vmfeq.vv v1, vb, vb        # Only set where B is not NaN.
 vmand.mm v0, v0, v1        # Only set where A and B are ordered,
@@ -4687,7 +4692,7 @@ element csr:vl[]-1 is active, otherwise the destination element update
 follows the current mask agnostic/undisturbed policy.
 If XLEN < SEW, the value is sign-extended to SEW bits.  If
 XLEN > SEW, the least-significant bits are copied over and the high
-SEW-XLEN bits are ignored.#
+XLEN-SEW bits are ignored.#
 
 ----
 vslide1down behavior
@@ -4982,9 +4987,14 @@ overwrite those elements.
 
 In idempotent memory regions, vector store instructions may have
 updated elements in memory past the element causing a synchronous
-trap.  [#norm:vec_store_nonidempotent_no_update]#Non-idempotent memory regions must not have been updated for
-indices equal to or greater than the element that caused a synchronous
-trap during a vector store instruction.#
+trap.
+[#norm:vec_store_nonidempotent_no_update]#Non-idempotent memory regions must
+not have been accessed for indices greater than the element that caused the
+trap.
+Furthermore, the element that caused the trap must not have accessed
+non-idempotent memory, except for segment memory accesses, misaligned element
+accesses, and elements wider than XLEN bits, which are permitted to have
+accessed non-idempotent memory.#
 
 Except where noted above, vector instructions are allowed to overwrite
 their inputs, and so in most cases, the vector instruction restart
