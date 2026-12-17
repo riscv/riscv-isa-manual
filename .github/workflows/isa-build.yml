@@ -8,10 +8,6 @@ on:
         description: Create a new RISC-V ISA release if set to true
         required: false
         default: 'false'
-      target_branch:
-        description: Target Branch
-        required: true
-        default: main
       release_notes:
         description: Release Notes
         required: false
@@ -26,6 +22,11 @@ on:
 # GHTOKEN secret, and deploy sets the Pages permissions it needs.
 permissions:
   contents: read
+
+# Pushes to main and manual runs build release outputs without the draft watermark.
+# Pull requests build drafts.
+env:
+  RELEASE_TYPE: ${{ github.event_name == 'pull_request' && 'draft' || 'intermediate' }}
 
 # GitHub Pages rejects a deployment while another is in progress, so runs for
 # back-to-back pushes to main must not overlap. Runs in a group wait for the one
@@ -180,9 +181,12 @@ jobs:
           test "${{ needs.build-pdf.result }}" = success
           test "${{ needs.build-html.result }}" = success
 
-  # Create the release and the GitHub Pages content from the outputs of both build jobs.
-  publish:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+  # Create a GitHub release from the outputs of both build jobs, on each push to main
+  # and on manual runs with create_release set to true.
+  release:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
 
     needs: [build-pdf, build-html]
 
@@ -206,16 +210,21 @@ jobs:
           merge-multiple: true
 
       - name: Create Release
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'
-        #uses: softprops/action-gh-release@v2.2.2
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GHTOKEN }}
         with:
-          draft: false
           tag_name: riscv-isa-release-${{ env.SHORT_SHA }}-${{ env.CURRENT_DATE }}
-          name: ${{ env.CURRENT_DATE }}
+          target_commitish: ${{ github.sha }}
+          name: Release riscv-isa-release-${{ env.SHORT_SHA }}-${{ env.CURRENT_DATE }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
           body: |
             This release was created by: ${{ github.event.sender.login }}
-            Release Notes: ${{ github.event.inputs.release_notes }}
+            Release of RISC-V ISA, built from commit ${{ env.SHORT_SHA }}, is now available.
+            ${{ github.event.inputs.release_notes && format('Release Notes: {0}', github.event.inputs.release_notes) || '' }}
           files: |
             ${{ github.workspace }}/build/riscv-spec.pdf
             ${{ github.workspace }}/build/riscv-spec.html
@@ -223,8 +232,27 @@ jobs:
             ${{ github.workspace }}/build/norm-rules.html
             ${{ github.workspace }}/build/norm-rules.pdf
             ${{ github.workspace }}/build/norm-rules.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GHTOKEN }}
+
+  # Create the GitHub Pages content from the outputs of both build jobs.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    needs: [build-pdf, build-html]
+
+    runs-on: ubuntu-latest
+
+    steps:
+    # Set the short SHA for use in artifact names
+      - name: Set short SHA
+        run: echo "SHORT_SHA=$(echo ${GITHUB_SHA::7})" >> $GITHUB_ENV
+
+    # Download the files built by both jobs into build/
+      - name: Download build outputs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*-${{ env.SHORT_SHA }}.*'
+          path: ${{ github.workspace }}/build
+          merge-multiple: true
 
     # Create directory structure pages sites for ISA manual and normative rule files.
     # Copy priv/unpriv ISA manual HTML also into norm-rules directory so hyperlinks from
