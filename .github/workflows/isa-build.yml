@@ -21,10 +21,6 @@ on:
   pull_request:
     branches:
       - main
-  # Weekly run of the experimental Ubuntu 26.04 build (see build-ubuntu2604).
-  # Scheduled runs build only that job.
-  schedule:
-    - cron: 0 3 * * 2
 
 # Jobs only need to read the repository. The release step authenticates with the
 # GHTOKEN secret, and deploy sets the Pages permissions it needs.
@@ -36,7 +32,7 @@ permissions:
 # in progress and normally start in the order they reached the group, so the
 # newest commit deploys last (GitHub doesn't guarantee this order when runs
 # arrive almost at once). Only the newest waiting run is kept; older waiting
-# ones are cancelled. The event name keeps scheduled and manual runs on main out of the
+# ones are cancelled. The event name keeps manual runs on main out of the
 # push queue, so a push can't cancel a waiting release run. For pull requests,
 # a new commit cancels the run in progress, since only the latest commit's
 # results matter.
@@ -53,7 +49,6 @@ concurrency:
 jobs:
   build-pdf:
     name: Build PDF
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
@@ -93,7 +88,6 @@ jobs:
 
   build-html:
     name: Build HTML, EPUB and normative rules
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
@@ -170,10 +164,9 @@ jobs:
 
   # Branch protection on main requires a status check named "build". This job keeps
   # that name and passes only when both build jobs succeeded. It runs even when one
-  # of them fails, because a skipped required check counts as passing. Scheduled runs
-  # skip both build jobs, so they skip this check too.
+  # of them fails, because a skipped required check counts as passing.
   build:
-    if: always() && github.event_name != 'schedule'
+    if: always()
 
     needs: [build-pdf, build-html]
 
@@ -186,49 +179,6 @@ jobs:
           echo "build-html: ${{ needs.build-html.result }}"
           test "${{ needs.build-pdf.result }}" = success
           test "${{ needs.build-html.result }}" = success
-
-  # Experimental: build the manual with the Ubuntu 26.04 LTS container image, to catch
-  # source changes that break on newer tools before latest moves to it. It is allowed
-  # to fail, and its outputs are never released or deployed. It runs weekly and on
-  # manual runs, not on every push to main: a full build of every output on each
-  # push cost 8-11 runner minutes and delayed the release workflow, which waits for
-  # this whole workflow to complete.
-  build-ubuntu2604:
-    name: Build with experimental Ubuntu 26.04 image
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    env:
-      EXPERIMENTAL_IMG: ghcr.io/riscv/riscv-docs-base-container-image:experimental-ubuntu2604
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          submodules: recursive
-
-      - name: Set short SHA
-        run: echo "SHORT_SHA=$(echo ${GITHUB_SHA::7})" >> $GITHUB_ENV
-
-      - name: Cache rendered diagrams
-        uses: actions/cache@v6
-        with:
-          path: .diagram-cache
-          key: isa-diagrams-ubuntu2604-${{ hashFiles('src/**') }}
-          restore-keys: isa-diagrams-ubuntu2604-
-
-      - name: Pull build container
-        run: make docker-pull-latest DOCKER_IMG=$EXPERIMENTAL_IMG
-
-      - name: Build all outputs
-        run: make -j$(nproc) DOCKER_IMG=$EXPERIMENTAL_IMG
-
-      - name: Upload riscv-spec.pdf
-        uses: actions/upload-artifact@v7
-        with:
-          name: riscv-spec-${{ env.SHORT_SHA }}-ubuntu2604.pdf
-          path: ${{ github.workspace }}/build/riscv-spec.pdf
-          retention-days: 7
 
   # Create the release and the GitHub Pages content from the outputs of both build jobs.
   publish:
