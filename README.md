@@ -11,8 +11,9 @@ The RISC-V Instruction Set Manual is organized into the following volumes:
 - Volume I: Unprivileged Architecture
 - Volume II: Privileged Architecture
 - Volume III: Profiles
+- Volume IV: Debug and Trace
 
- The preface of each volume indicates the version of each standard that has been formally ratified by RISC-V International.
+The prefaces list the versions of the standards ratified by RISC-V International.
 
 ## Official and Draft Versions
 
@@ -22,6 +23,7 @@ The RISC-V Instruction Set Manual is organized into the following volumes:
   - [Unprivileged spec](https://riscv.github.io/riscv-isa-manual/snapshot/spec/#vol:unpriv)
   - [Privileged spec](https://riscv.github.io/riscv-isa-manual/snapshot/spec/#vol:priv)
   - [Profiles spec](https://riscv.github.io/riscv-isa-manual/snapshot/spec/#vol:profiles)
+  - [Debug and Trace spec](https://riscv.github.io/riscv-isa-manual/snapshot/spec/#vol:debug-trace)
 - **Older official versions** of the specifications are archived at the [GitHub releases archive](https://github.com/riscv/riscv-isa-manual/releases/tag/archive).
 
 The canonical list of **open-source RISC-V implementations' marchid CSR values** is available in the [marchid.md file](https://github.com/riscv/riscv-isa-manual/blob/main/marchid.md).
