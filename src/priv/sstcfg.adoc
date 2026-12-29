@@ -1,0 +1,85 @@
+[[ext:sstcfg]]
+=== ext:sstcfg[] Supervisor Trigger Configuration Extension
+
+The ext:sstcfg[] extension provides S/HS-mode and, when the hypervisor (ext:h[], <<hypervisor>>) extension is implemented, VS-mode with access to Trigger Module (ext:sdtrig[], <<trigger>>) triggers through the supervisor indirect CSR interface (extlink:sscsrind[]). When both the ext:h[] and ext:ssstateen[] (<<smstateen>>) extensions are implemented, ext:sstcfg[] also defines bit 52 (`TR`) of csr:hstateen0[] to control VS-mode access to triggers.
+
+[#norm:Sstcfg_depends]#The ext:sstcfg[] extension depends on S-mode, ext:sdtrig[] (<<trigger>>), and extlink:sscsrind[].#
+
+[[trig-access-value]]
+==== Supervisor and Virtual Supervisor Trigger Access
+
+[#norm:Sstcfg_siselect_map]#While csr:siselect[] holds the _trigger access value_ (TBD), csr:sireg5[] provides supervisor read/write access to the trigger selection index, and csr:sireg[] through csr:sireg4[] provide supervisor read/write access to the state of the selected trigger as shown in <<norm:Sstcfg_indirect_map_tbl>>, subject to <<sstcfg-field-mods>> and <<sstcfg-dmode>>.#
+
+[[norm:Sstcfg_indirect_map_tbl]]
+.Indirect Trigger Register Mappings When `siselect` Holds the Trigger Access Value
+[cols="30%,70%",options="header"]
+|===
+| Indirect CSR | Trigger Module State Accessed (<<trigger>>)
+| csr:sireg[]  | Trigger Data 1 (`tdata1`)
+| csr:sireg2[] | Trigger Data 2 (`tdata2`)
+| csr:sireg3[] | Trigger Data 3 (`tdata3`)
+| csr:sireg4[] | Trigger Info (`tinfo`)
+| csr:sireg5[] | Trigger Select (`tselect`)
+|===
+
+[#norm:Sstcfg_vsiselect_map]#When the ext:h[] extension is implemented and csr:vsiselect[] holds the trigger access value, csr:vsireg[] through csr:vsireg5[] provide access to the selected trigger state and trigger selection index in the same manner as csr:sireg[] through csr:sireg5[], subject to the csr:vsireg*[] field modifications in <<sstcfg-field-mods>>, <<sstcfg-dmode>>, and <<sstcfg-hstateen>>.#
+
+[#norm:Sstcfg_shared_index]#csr:sireg5[] and csr:vsireg5[] access the single trigger selection index of the hart.#
+
+[#norm:Sstcfg_sireg6_illegal]#Attempts to access csr:sireg6[] while csr:siselect[] holds the trigger access value, or csr:vsireg6[] while csr:vsiselect[] holds the trigger access value (when not raising a virtual-instruction exception under <<sstcfg-hstateen>>), raise an illegal-instruction exception.#
+
+[NOTE]
+====
+Trigger interfaces follow the normal CSR privilege and virtualization rules of extlink:sscsrind[]. Software may use any accessible interface, subject to that interface's field mappings and access controls. For example, HS-mode can access trigger state through both csr:sireg*[] and csr:vsireg*[] while csr:siselect[] and csr:vsiselect[] hold the trigger access value, and must save and restore the shared trigger selection index if switching contexts that also use triggers.
+====
+
+[[sstcfg-field-mods]]
+==== Trigger State Access Modifications
+
+[#norm:Sstcfg_field_mods]#csr:sireg*[] and csr:vsireg*[] provide access to a subset of the fields in the Trigger Module registers, and relocate certain fields when accessed through csr:vsireg*[], as specified in <<norm:Sstcfg_field_mods_tbl>>.#
+
+[[norm:Sstcfg_field_mods_tbl]]
+.Delegated Trigger CSR Field Modifications
+[cols="30%,30%,40%",options="header"]
+|===
+| Trigger Register Layout (<<trigger>>) | csr:sireg*[] Field Modifications | csr:vsireg*[] Field Modifications
+
+| `mcontrol6`, `icount`, `itrigger`, `etrigger`
+
+(accessed via `tdata1`)
+| Bit 6 of `mcontrol6` and bit 9 of `icount`, `itrigger`, and `etrigger` are read-only 0.
+| The `S` field of csr:vsireg[] accesses the trigger's `VS` field. +
+The `U` field of csr:vsireg[] accesses the trigger's `VU` field. +
+The `VS` and `VU` fields of csr:vsireg[], along with bit 6 of `mcontrol6` and bit 9 of `icount`, `itrigger`, and `etrigger`, are read-only 0.
+
+| `textra32`, `textra64`
+
+(accessed via `tdata3`)
+| None.
+| `MHVALUE` and `MHSELECT` (bits 31:23 of `textra32`; bits 63:48 of `textra64`) are read-only 0.
+|===
+
+[#norm:Sstcfg_supported_types]#The trigger types supported through csr:sireg*[] and csr:vsireg*[] are `icount` (`TYPE`=3), `itrigger` (`TYPE`=4), `etrigger` (`TYPE`=5), `mcontrol6` (`TYPE`=6), and disabled (`TYPE`=15). If the selected trigger has any other `TYPE` value, accesses to csr:sireg[] through csr:sireg4[] and csr:vsireg[] through csr:vsireg4[] read 0 and writes are ignored.#
+
+[NOTE]
+====
+VS-mode runs a guest OS that uses the `S` and `U` fields of csr:vsireg[] for its own kernel and applications; the hart has no further virtualization level for the `VS` and `VU` bit positions of csr:vsireg[] to control. A nested hypervisor running in VS-mode that attempts to access csr:vsiselect[]/csr:vsireg*[] directly takes a virtual-instruction trap to HS-mode, allowing the HS-mode hypervisor to emulate nested trigger delegation.
+====
+
+[[sstcfg-dmode]]
+==== DMODE
+
+[#norm:Sstcfg_dmode]#When `DMODE`=1 for the selected trigger and the hart is not in Debug Mode, csr:sireg[] through csr:sireg4[] read 0 and writes are ignored while csr:siselect[] holds the trigger access value, and csr:vsireg[] through csr:vsireg4[] read 0 and writes are ignored while csr:vsiselect[] holds the trigger access value, unless overridden by another extension.#
+
+[[sstcfg-hstateen]]
+==== Hypervisor State-Enable Access Control
+
+[#norm:Sstcfg_hstateen_tr]#When both the ext:h[] and ext:ssstateen[] extensions are implemented, bit 52 (`TR`) of csr:hstateen0[] controls VS-mode access to trigger state:#
+
+* [#norm:Sstcfg_hstateen_tr1]#When csr:hstateen0[tr]=1, VS-mode accesses to csr:sireg[] through csr:sireg6[] (substituted by extlink:sscsrind[] to csr:vsireg[] through csr:vsireg6[]) while csr:vsiselect[] holds the trigger access value behave as specified above.#
+* [#norm:Sstcfg_hstateen_tr0]#When csr:hstateen0[tr]=0, attempts from VS-mode to access csr:sireg[] through csr:sireg6[] (substituted by extlink:sscsrind[] to csr:vsireg[] through csr:vsireg6[]) while csr:vsiselect[] holds the trigger access value raise a virtual-instruction exception.#
+
+[NOTE]
+====
+See extlink:sscsrind[] for how bit 60 (`CSRIND`) in csr:hstateen0[] also restricts VS-mode access to csr:siselect[] and csr:sireg*[] (really csr:vsiselect[] and csr:vsireg*[]). When HS-mode delegates trigger access to VS-mode (`hstateen0.TR`=1), it is expected to provide a clean trigger state before entering VS-mode and to save and restore trigger state when switching between virtual machines that use triggers.
+====

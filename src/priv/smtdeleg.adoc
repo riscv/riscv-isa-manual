@@ -1,0 +1,38 @@
+[[ext:smtdeleg]]
+=== ext:smtdeleg[] Machine Trigger Delegation Extension
+
+Trigger Module (ext:sdtrig[], <<trigger>>) CSRs (csr:tselect[], csr:tdata1[] through csr:tdata3[], and csr:tinfo[]) are accessible only with M-mode or Debug Mode privilege. Without trigger delegation, a self-hosted debugger with less than M-mode privilege must invoke M-mode through an SBI call on every trigger access, adding trap overhead to context switches and breakpoint management. An external debugger operating with less than M-mode privilege cannot invoke an SBI from Debug Mode and therefore cannot access triggers without delegation.
+
+The ext:smtdeleg[] extension enables M-mode to delegate access to ext:sdtrig[] triggers to S/HS-mode—and, when the hypervisor (ext:h[], <<hypervisor>>) extension is implemented, enables HS-mode to further delegate trigger access to VS-mode—through the supervisor indirect CSR interface (extlink:sscsrind[]) defined by extlink:sstcfg[], controlled by the state-enable extensions (ext:smstateen[]/ext:ssstateen[], <<smstateen>>).
+
+[#norm:Smtdeleg_tandem]#For a RISC-V hardware platform, ext:smtdeleg[] and extlink:sstcfg[] must always be implemented in tandem.# [#norm:Smtdeleg_depends]#The ext:smtdeleg[] extension depends on S-mode, ext:sdtrig[] (<<trigger>>), extlink:smcsrind[]/extlink:sscsrind[], ext:smstateen[]/ext:ssstateen[] (<<smstateen>>), and extlink:sstcfg[].#
+
+[NOTE]
+====
+Trigger access delegation is all-or-none: the state-enable controls do not select individual triggers. When software delegates trigger access to a less-privileged mode, it is expected to provide a clean trigger state for the delegated mode, which then has control over that state within the bounds of its interface. Sharing trigger state between the delegating and delegated modes, or across contexts managed by the delegating mode, is software-managed; software that shares trigger state is responsible for saving the state before switching away from a context and restoring it when that context resumes.
+====
+
+==== Relationship to Native Trigger Module CSRs
+
+[#norm:Smtdeleg_native_alias]#While csr:siselect[] or csr:vsiselect[] holds the trigger access value defined by extlink:sstcfg[] (<<trig-access-value>>), csr:sireg[] through csr:sireg5[] and csr:vsireg[] through csr:vsireg5[] access the same architectural Trigger Module state as csr:tdata1[], csr:tdata2[], csr:tdata3[], csr:tinfo[], and csr:tselect[] (<<trigger>>), subject to the field modifications and access rules of extlink:sstcfg[].# [#norm:Smtdeleg_m_field_ro0]#In particular, bit 6 of `mcontrol6` and bit 9 of `icount`, `itrigger`, and `etrigger`—which are read-only 0 when accessed through csr:sireg[] or csr:vsireg[]—correspond to the `M` field in csr:tdata1[].#
+
+[#norm:Smtdeleg_mmode_access]#M-mode can also access trigger state through csr:sireg*[] and csr:vsireg*[] while csr:siselect[] or csr:vsiselect[] holds the trigger access value; such M-mode accesses remain subject to the field modifications (<<sstcfg-field-mods>>), unsupported-type behavior, `sireg6`/`vsireg6` exception behavior, and `DMODE` rules (<<sstcfg-dmode>>) of extlink:sstcfg[].#
+
+[NOTE]
+====
+Because csr:sireg5[], csr:vsireg5[], and csr:tselect[] all access the single trigger selection index of the hart, M-mode software that modifies csr:tselect[] when triggers are delegated must save and restore it across traps.
+====
+
+[[smtdeleg-access-control]]
+==== Machine State-Enable Access Control
+
+[#norm:Smtdeleg_mstateen_tr_def]#The ext:smtdeleg[] extension defines bit 52 (`TR`) in csr:mstateen0[] (and, when the ext:h[] extension is implemented, in csr:hstateen0[]; see <<sstcfg-hstateen>>) to control access to Trigger Module state from privilege modes less privileged than M-mode.#
+
+* [#norm:Smtdeleg_mstateen_tr1]#When csr:mstateen0[tr]=1, S/HS-mode accesses—and, when ext:h[] is implemented and csr:hstateen0[tr]=1, VS-mode accesses—through extlink:sstcfg[] behave as specified in <<ext:sstcfg>>.#
+* [#norm:Smtdeleg_mstateen_tr0]#When csr:mstateen0[tr]=0, attempts from any privilege mode less privileged than M-mode to access csr:sireg[] through csr:sireg6[] while csr:siselect[] holds the trigger access value, or to access csr:vsireg[] through csr:vsireg6[] (including VS-mode accesses to csr:sireg*[]) while csr:vsiselect[] holds the trigger access value, raise an illegal-instruction exception.#
+* [#norm:Smtdeleg_hstateen_tr_roz]#When the ext:h[] extension is implemented, csr:hstateen0[tr] is read-only 0 when csr:mstateen0[tr]=0.#
+
+[NOTE]
+====
+See <<ext:smcsrind>> for how bit 60 (`CSRIND`) in csr:mstateen0[] and csr:hstateen0[] can also restrict access to csr:siselect[]/csr:sireg*[] and csr:vsiselect[]/csr:vsireg*[] from privilege modes less privileged than M-mode.
+====
