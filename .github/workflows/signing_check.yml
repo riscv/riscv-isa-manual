@@ -1,18 +1,36 @@
 ---
 name: Commit Signing Check
 
+# Fails the check, labels the pull request `unsigned-commits` and explains, in
+# one comment kept up to date, which commits lack a verified signature and how
+# to sign them. Once every commit is verified, the check passes, the label comes
+# off and the comment says so.
+#
+# pull_request_target, not pull_request: a pull request from a fork gets a
+# read-only token under pull_request, so it could not be commented on or
+# labelled, and most pull requests here come from forks. pull_request_target
+# runs this file as it is on main, with a token that can write. That is safe
+# only because nothing here checks out or runs code from the pull request: the
+# job has no checkout step and reads commit metadata through the API. Do not
+# add a step that checks out the pull request's head.
+
 on:
-  pull_request:
+  pull_request_target:
     types:
       - opened
       - reopened
       - synchronize
+      - ready_for_review
       - converted_to_draft
 
 permissions:
   contents: read
   pull-requests: write
   issues: write
+
+concurrency:
+  group: signing-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   signing_check:
@@ -24,41 +42,148 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             if (!pr) {
-              console.log('Could not get pull request from context, exiting');
+              core.info('No pull request in the event payload; nothing to check.');
               return;
             }
-            const { data: commits } = await github.rest.pulls.listCommits({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
+            const { owner, repo } = context.repo;
+            const LABEL = 'unsigned-commits';
+            const MARKER = '<!-- signing-check -->';
+
+            // Why GitHub did not verify a commit, in words a contributor can
+            // act on. The keys are GitHub's verification.reason values.
+            const REASONS = {
+              unsigned: 'not signed',
+              unknown_key: 'signed with a key that is not on any GitHub account',
+              no_user: 'the commit email is not on any GitHub account',
+              unverified_email: 'the commit email is not verified on your GitHub account',
+              bad_email: 'the commit email is not one GitHub can verify',
+              unknown_signature_type: 'signed with an unsupported signature type',
+              gpgverify_error: 'GitHub could not check the signature',
+              gpgverify_unavailable: 'GitHub could not check the signature',
+              malformed_signature: 'the signature is malformed',
+              invalid: 'the signature does not match the commit',
+              expired_key: 'signed with an expired key',
+              not_signing_key: 'signed with a key that is not marked for signing',
+              ocsp_pending: 'GitHub has not finished checking the signing certificate',
+              ocsp_error: 'GitHub could not check the signing certificate',
+              ocsp_revoked: 'signed with a revoked certificate',
+              bad_cert: 'signed with an invalid certificate',
+            };
+            const reasonText = (r) => REASONS[r] ?? `not verified (${r ?? 'unknown'})`;
+            const cell = (text, max = 72) => {
+              const one = String(text).replace(/\|/g, '\\|').replace(/`/g, "'");
+              return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+            };
+
+            // All commits, not only the first page of 30.
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner, repo, pull_number: pr.number, per_page: 100,
             });
+            const unsigned = commits
+              .filter((c) => c.commit?.verification?.verified !== true)
+              .map((c) => ({
+                sha: c.sha,
+                subject: String(c.commit?.message ?? '').split('\n')[0],
+                reason: c.commit?.verification?.reason ?? 'unsigned',
+              }));
+            const total = commits.length;
 
-            const unsignedCommits = commits.filter(
-              (commit) => !commit.commit.verification.verified
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            const mine = comments.find(
+              (c) => c.user?.type === 'Bot' && String(c.body ?? '').startsWith(MARKER),
             );
+            const hasLabel = (pr.labels ?? []).some((l) => l.name === LABEL);
 
-            if (unsignedCommits.length > 0) {
-              const comment = `
-                :warning: Unsigned Commits :warning:
+            const upsert = async (body) => {
+              if (mine?.body === body) return;
+              if (mine) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+              }
+            };
 
-                One or more commits in this pull request are not signed.
-                All commits must be signed to be accepted.
+            if (!unsigned.length) {
+              if (hasLabel) {
+                await github.rest.issues
+                  .removeLabel({ owner, repo, issue_number: pr.number, name: LABEL })
+                  .catch((e) => { if (e.status !== 404) throw e; });
+              }
+              // Only resolve a comment this check posted; stay silent otherwise.
+              if (mine) {
+                await upsert(
+                  `${MARKER}\n### Commits need a verified signature\n\nResolved: ${
+                    total === 1 ? 'the commit now carries' : `all ${total} commits now carry`
+                  } a verified signature. Thanks.\n`,
+                );
+              }
+              core.info(`All ${total} commit(s) carry a verified signature.`);
+              return;
+            }
 
-                For instructions on how to sign your commits, please see:
-                https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits
+            const who = pr.user?.type === 'Bot' ? '' : `@${pr.user.login}, `;
+            const count =
+              unsigned.length === total
+                ? total === 1
+                  ? 'Its commit is not verified'
+                  : `None of its ${total} commits is verified`
+                : unsigned.length === 1
+                  ? `1 of its ${total} commits is not verified`
+                  : `${unsigned.length} of its ${total} commits are not verified`;
+            const rows = unsigned
+              .map((c) => `| \`${c.sha.slice(0, 7)}\` | ${cell(c.subject)} | ${reasonText(c.reason)} |`)
+              .join('\n');
+            const body = [
+              MARKER,
+              '### Commits need a verified signature',
+              '',
+              `${who}thanks for the pull request. \`main\` only accepts commits that GitHub shows as **Verified**, so this one cannot be merged yet. ${count}:`,
+              '',
+              '| Commit | Subject | Why |',
+              '|---|---|---|',
+              rows,
+              '',
+              '**Signing is not the same as signing off.** The `Signed-off-by` line the DCO check asks for certifies that you have the right to contribute the change. A signature proves the commit really comes from you. Both are required.',
+              '',
+              '**1. Set up signing once.** If you already push over SSH, the same key can sign:',
+              '',
+              '```bash',
+              'git config --global gpg.format ssh',
+              'git config --global user.signingkey ~/.ssh/id_ed25519.pub',
+              'git config --global commit.gpgsign true',
+              '```',
+              '',
+              'Then add that public key to GitHub a second time, as a **Signing Key**: *Settings → SSH and GPG keys → New SSH key → Key type: Signing Key*. A GPG key works too. The email in your commits must be a verified email on your GitHub account.',
+              '',
+              '**2. Re-sign this branch.** This rebases it onto the current `main`, signs every commit and keeps your sign-off:',
+              '',
+              '```bash',
+              `git fetch https://github.com/${owner}/${repo} main`,
+              'git rebase --force-rebase --signoff --gpg-sign FETCH_HEAD',
+              'git push --force-with-lease',
+              '```',
+              '',
+              `This comment updates when you push. Once every commit shows **Verified**, this check passes and the \`${LABEL}\` label comes off. Step by step, with GPG as well: [CONTRIBUTING.md](https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md#sign-your-commits).`,
+              '',
+            ].join('\n');
 
-                Once you have signed your commits, you will need to force-push your changes.
-              `;
+            await upsert(body);
+            if (!hasLabel) {
               try {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                body: comment,
+                await github.rest.issues.createLabel({
+                  owner, repo, name: LABEL, color: 'd93f0b',
+                  description: 'One or more commits lack a verified signature',
                 });
               } catch (e) {
-                core.warning(`Unable to post PR comment: ${e instanceof Error ? e.message : String(e)}`);
+                if (e.status !== 422) throw e; // 422: it already exists
               }
-
-              core.setFailed('Commit signing check failed. One or more commits are not signed.');
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: pr.number, labels: [LABEL],
+              });
             }
+            core.setFailed(
+              `${unsigned.length} of ${total} commit(s) lack a verified signature: ` +
+                unsigned.map((c) => c.sha.slice(0, 7)).join(', '),
+            );
