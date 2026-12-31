@@ -20,6 +20,10 @@ git submodule update --init --recursive
 ### 2 - Recommended: use the docs container image
 Building with the container is the most consistent approach.
 
+By default, the Makefile checks whether the `docker` executable is available
+in `PATH` and, if so, runs the documentation tools inside the container.
+There is no need to start the container manually.
+
 - Install Docker (or Podman).
 - Pull the base image:
 
@@ -27,10 +31,27 @@ Building with the container is the most consistent approach.
 docker pull ghcr.io/riscv/riscv-docs-base-container-image:latest
 ```
 
-### 3 - Alternative: local toolchain
-Local builds are available, but require the full documentation toolchain (Ruby, Asciidoctor, and related extensions). The container [Dockerfile](https://github.com/riscv/riscv-docs-base-container-image/blob/main/Dockerfiles/ubuntu2604) is the reference list of the required packages and versions.
+Run the build commands below from the repository root on the host.
 
-## Build locally
+To use Podman instead of Docker, specify `DOCKER_BIN=podman`:
+
+```bash
+make -j2 build DOCKER_BIN=podman
+```
+
+For more information, see the [documentation container README](https://github.com/riscv/riscv-docs-base-container-image#building-documentation-with-the-image).
+
+### 3 - Alternative: local toolchain
+If the selected container runtime executable is not found in `PATH`, the
+Makefile defaults to building directly on the host. Native builds can also
+be explicitly selected with `SKIP_DOCKER=true`.
+
+Native builds require the full documentation toolchain (Ruby,
+Asciidoctor, and related extensions). Refer to the documentation
+container [Dockerfiles](https://github.com/riscv/riscv-docs-base-container-image/tree/main/Dockerfiles)
+for the required dependencies and version constraints.
+
+## Build the documentation
 
 From the repo root:
 
