@@ -15,11 +15,17 @@ The inputs' data width is specified by SEW, while the accumulators' data width
 is given by TEW=SEW*TWIDEN, where TWIDEN can be 1, 2, or 4, depending on the
 instruction.
 
-The new computational instructions perform the operation C[M,N] += A[K,M]^T*B[K,N],
+The new computational instructions perform the operation C += A^T*B
+where M,N,K..
 where C is stored in the tile state.
 Each of the input matrices A and B is held in a set of vector registers,
 where each row of the matrix is held in a separate vector register group and
 the number of rows is given by K.
+
+KMAX is fixed for given SEW/TWIDEN, so this sentence is confusing
+
+capture M,N,K can be less (tm,tn,tk)
+
 The inner dimension K can be a maximum (KMAX) of 1, 2, or 4, depending on the
 data type of A and B.
 
@@ -98,20 +104,23 @@ matrix transposition.
 The ISA is optimized for the case where TEW=32, as this is the most
 common accumulator size.  When TEW=32, the tiles have dimensions TExTE
 elements, where TE is a parameter of the implementation.  TE is
-constrained to be a power of 2, such that VLEN/4 >= TE >= 4.  The upper bound is
+constrained to be a power of 2, such that 4 <= TE <= VLEN/4.  The upper bound is
 set by the requirement that a tile row or column must fit within a
-single vector register group (VLEN*8 bits).  Implementations may
+single vector register group (EMUL=8 times LEN bits).  Implementations may
 choose less than the maximum TE to reduce implementation cost.  The
 configuration instructions, described below, support writing of
 TE-agnostic code.
+
+tm not big enough - see earl's PDF
+8192
+
 
 The ISA fixes the number of TEW=32 tiles to four (`mt0`, `mt4`, `mt8`,
 `mt12`) to support all cases at reasonable performance.  The matrix
 state needs to hold at least one accumulator as well as transposes of
 one or both inputs to support efficient execution of all matrix
 operations.  Also, providing more separately addressable tiles allows
-more flexible usage of tile accumulators enabling optimizations such
-as register blocking of the operands, reducing memory traffic.
+more flexible usage of tile accumulators.
 
 ----
 Tile EEW  NTiles Tile Dimensions Tile Specifiers
@@ -136,7 +145,7 @@ element width only doubles.  The storage of each TEW=32 tile is
 divided to form two TEW=64 tiles (e.g. `mt0` for TEW=32 forms `mt0`
 and `mt2` for TEW=64).
 
-The parameter ETE describes the tile dimensions as a function of TEW:
+The parameter ETE (Effective TE) describes the tile dimensions as a function of TEW:
 `ETE = TEW < 64 ? TE : TE / 2`.
 
 Additional ISA extensions describe the tile dimensions.
@@ -147,6 +156,7 @@ NOTE: The accumulator array dimensions (TE) may be determined dynamically with
 the `msettn` instruction to enable writing TE-agnostic software.
 
 ====== Tile Punning
+
 The matrix tile state is reshaped for each supported TEW which results in
 tiles being combined to support wider accumulators. For example,
 4 TEW=8 tiles (mt0..3) are combined to support a single TEW=32 tile
@@ -235,6 +245,10 @@ NOTE: The width of the `tm` field constrains TE to be at most 8192.
 
 The general form of the matrix-multiply operations is:
 
+superscript?
+
+{le} isntead of <=
+
 ----
     C[tm,tn] += A[tk,tm]^T * B[tk,tn]
 ----
@@ -244,7 +258,11 @@ group, while the accumulator C is held in a matrix tile.  A, B, and C
 are all specified using register specifier fields in the instruction
 encoding.
 
-image::zvt-operand.svg[Static, title="A or B Matrix Operand"]
+In figure:
+duplicate figure fo A/B
+TE => tm
+
+image::zvt-operand.svg[Static, title="A Matrix Operand for KMAX=4, tk = .., tm = ..."]
 
 The values of `tm`, `tn`, and `tk` are obtained from CSRs.
 `tm` and `tk` are fields in the `mtype` register.
@@ -254,7 +272,7 @@ instructions described below allow the values of `tm`, `tn`, and `tk`
 to be set in an implementation-agnostic manner from the application
 matrix dimensions.
 
-Each vector register group input has `tk` rows, where each row is held
+Each input has `tk` rows, where each row is held
 separately in one or more vector registers, with the total number of
 vector registers constrained to fit in one eight-register group.
 Each row fits within a vector register group (i.e. an aligned power-of-2
@@ -262,8 +280,9 @@ number of vector registers) and the collection of rows also fits in
 a (potentially larger) vector register group.
 The value of `tk` sets the dimension
 of the dot products performed for each accumulator element and the
-maximum value of `tk` (KMAX) depends on the element widths, with a
-maximum value of 4.
+maximum value of `tk` (KMAX) depends on the element widths.
+
+k => KMAX
 
 image::zvt-vrg.svg[Static, title="Matrix Operand Layout in Vector Register Group"]
 
@@ -320,11 +339,14 @@ Encoding of matrix configuration instructions
  100 |   0    | 100 |  00  | 000 |       rs1     | 111 |  rd   |1010111| msettn
  100 |   0    | 100 |  00  | 001 |       rs1     | 111 |  rd   |1010111| msettm
  100 |   0    | 100 |  00  | 010 |       rs1     | 111 |  rd   |1010111| msettk
+
  100 | altfmt | 100 | vsew | 100 | 000 | mtwiden | 111 | 00000 |1010111| msetmtypei
  100 |   0    | 010 |     rs2    |       rs1     | 111 | 00000 |1010111| msetmtype
 ----
 
-The existing `vset[i]vl[i]` instructions write zero to the `mtype` CSR.
+fix text wrapping in above figure
+
+The existing `vsetvl[i]` and `vsetivli` instructions are changed to additionally write zero to the `mtype` CSR.
 
 The `msetmtype` instruction writes the `mtype` and `vtype` CSRs to the values
 in the `rs1` and `rs2` registers.
@@ -334,9 +356,6 @@ instruction.
 Finally, if the new `mtype`.`mtwiden` != 0, then `vma` and `vta` are set to 1,
 `vill` is set if the resulting TEW is unsupported,
 and `vlmul` is set as follows:
-
-The `msetmtypei` instruction is defined similarly, except the new `mtype`.`mtwiden`,
-`vtype`.`vsew`, and `vtype`.`altfmt` fields are supplied by immediates.
 
 ----
 msetmtype[i] behavior:
@@ -383,6 +402,13 @@ if vtype.vill:
   vtype = 0
   vtype.vill = 1
 ----
+
+fix text wrapping
+
+write english description of the above; move the "leave space", "matrix row", etc. into english
+
+The `msetmtypei` instruction is defined similarly, except the new `mtype`.`mtwiden`,
+`vtype`.`vsew`, and `vtype`.`altfmt` fields are supplied by immediates.
 
 NOTE: The recommended assembly syntax for the `msetmtypei` instruction is
 `msetmtypei eM[alt], wN`, where `M` gives SEW (8, 16, 32, 64), `alt` sets
@@ -439,6 +465,8 @@ The `msettk` instruction sets `tk` to the lesser of `rs1` and KMAX.
 
 The `msettm` and `msettk` instructions raise an illegal-instruction exception when `mtwiden`=0.
 
+non-normative note about why msettn does not
+
 These instructions are included in the Zvtbase extension.
 
 NOTE: Unlike the `vsetvl` family of instructions, `msettn`, `msettm`, and
@@ -455,6 +483,9 @@ arithmetic operators.
 NOTE: Unlike other matrix accelerator architectures that support fusion of
 narrower datatypes by flattening K into both the M and N dimensions, this
 approach allows software to use standard matrix formats.
+
+Make one big table; delete text. point is to show KMAX as a function of other stuff
+Make sure the table actually has a point
 
 ----
 TEW=8
@@ -497,7 +528,7 @@ elements that are accessed and the pattern by which they are accessed.
 
 ----
 bits       meaning
-XLEN-1:31  reserved
+XLEN-1:31  NZR
  30:27     tile specifier (0-15)
  26:24     pattern (0=row, 1=col, >1 reserved)
  23:0      index within pattern (e.g. row/col index)
@@ -513,6 +544,11 @@ interpreted.  For the currently defined row and column patterns, the
 index field is treated as an unsigned integer providing a
 one-dimensional index of the row or column.
 Row and column indices greater than or equal to ETE are reserved.
+
+"in the base, values ... are treated as though ...; standard software shall
+only use values ..."
+
+NZRFU future use (or whatever)
 
 NOTE: We expect most implementations will ignore reserved bits in TSS,
 taking `pattern` mod 2, and taking the index within the pattern mod ETE.
@@ -567,6 +603,8 @@ For these instructions, the body elements are those with indices in the range
 `[vstart, min(vl, ETE) - 1]`, and the tail elements are those with indices
 {ge} `min(vl, ETE)`.
 For loads, the tail elements are updated using a tail-agnostic policy.
+
+future TSS might not be tail-agnostic
 
 NOTE: Since `vl`=`tn` holds the number of columns in the accumulator, i.e. the
 length of a row, these instructions are oriented towards loading and storing
@@ -628,14 +666,20 @@ For these instructions, the body elements are those with indices in the range
 {ge} `min(vl, ETE)`.
 The tail elements are updated using a tail-agnostic policy.
 
+future TSS might not be tail-agnostic
+
 If `mtwiden`=0, these instructions are reserved.
+
+think about this wrt MS
 
 ===== Matrix Arithmetic Instructions
 
 These instructions all have the form C += A^T * B, where C is held in
 a matrix tile and A and B are supplied by vector register groups.
 
-Unsupported `vtype` or `mtype` settings are reserved.
+add basic pseudocode for the operations
+
+Use of these instructions with unsupported `vtype` or `mtype` settings are reserved.
 An illegal-instruction exception is raised if `vstart` is nonzero.
 
 ----
@@ -665,7 +709,6 @@ vtfmm.tvv     mtd, vs2, vs1
 #  16      2       1    BF16  BF16  FP32 (Zvtbf16fmm)
 vtfmm.alt.tvv mtd, vs2, vs1
 
-
 # Integer Matmuls
 
 # SEW  TWIDEN  altfmt    vs2   vs1   mtd
@@ -686,6 +729,8 @@ BF16 or FP16 in the vector unit, as supporting all combinations natively
 would consume substantial opcode space.
 But native support for additional formats remains possible if sufficient
 demand arises.
+
+Update comment above to remark about no BF16 x FP16 etc.
 
 These instructions use the values of `tm`, `tn`, and `tk` to determine
 what computations to perform.  If any of these values are zero, then
@@ -752,6 +797,8 @@ nonzero, the instruction is reserved.
  111100  1   vs2    vs1    000   t t t 0 1  1110111 // vtmms.tvv
 ----
 
+mtwiden=0 explicitly remark is unsupported
+
 ===== Matrix Tile-Zero Instruction
 
 The `vtzero` instruction writes 0 to each element of the `tm` by `tn`
@@ -773,6 +820,12 @@ vtzero mtd
  010000  1  11110  00000   110   t t t t 0  1010111 // vtzero
 ----
 
+mtwiden=0 explicitly remark is unsupported
+
+do nothing if tm=0 or tn=0
+
+pseudo
+
 ===== Context Status
 
 The `mtype` CSR is considered part of the vector context; access to this
@@ -782,6 +835,8 @@ As described below, additional `MS` context-status fields are added to reduce
 the cost of saving and restoring the matrix tile state.
 These fields do not affect accessibility of the `mtype` CSR.
 
+state enable bit - disables entire extension
+
 ====== Zvt Context Status in `mstatus`
 
 A Zvt context status field, `MS`, is added to `mstatus[30:29]` and shadowed
@@ -790,7 +845,7 @@ status field, `FS`.
 
 Attempts to execute any instruction that accesses the matrix tile state raises an
 illegal-instruction exception when `mstatus`.MS=Off.
-Note, the `vset*` and `mset*` instructions do not access the tile state.
+The `vset*` and `mset*` instructions are considered not to access the tile state.
 
 When `mstatus`.MS=Initial or `mstatus`.MS=Clean, executing any instruction that
 changes tile state will change `mstatus`.MS to Dirty.
